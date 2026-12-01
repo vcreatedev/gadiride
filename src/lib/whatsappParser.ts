@@ -42,7 +42,7 @@ export type Parsed = {
   liveFrom?: string;
   liveUntil?: string;
   days?: number;
-  trip?: { from: string; to: string; via?: string[]; date?: string; time?: string; car?: string; seats?: number; pricePerSeat?: number; notes?: string };
+  trip?: { from: string; to: string; via?: string[]; date?: string; time?: string; newDate?: string; newTime?: string; full?: boolean; car?: string; seats?: number; pricePerSeat?: number; notes?: string };
 };
 
 const ALIASES: Record<string, string> = {
@@ -53,6 +53,7 @@ const ALIASES: Record<string, string> = {
   livefrom: "livefrom", showfrom: "livefrom", startdate: "livefrom", start: "livefrom",
   liveuntil: "liveuntil", showuntil: "liveuntil", enddate: "liveuntil", end: "liveuntil", until: "liveuntil", expires: "liveuntil",
   days: "days", duration: "days",
+  newdate: "newdate", newtime: "newtime", fullybooked: "fullybooked", full: "fullybooked", soldout: "fullybooked",
   car: "car", route: "route", from: "from", to: "to", stops: "stops", via: "stops", date: "date", time: "time", seatsleft: "seatsleft", priceperseat: "priceperseat", notes: "notes", note: "notes",
   rename: "rename", newname: "rename",
   type: "type", vehicletype: "type",
@@ -166,7 +167,7 @@ export function parseWhatsAppText(raw: string): Parsed {
   const [rf, rt] = (data.route || "").split(/\s*(?:→|->|=>|to|-)\s*/i);
   const from = (data.from || rf || "").trim(), to = (data.to || rt || "").trim();
   const trip = kind === "trip" ? {
-    from, to, via: list(data.stops), date: isoDate(data.date), time: hhmm(data.time), car: data.car?.replace(/\(.*$/, "").trim(),
+    from, to, via: list(data.stops), date: isoDate(data.date), time: hhmm(data.time), newDate: isoDate(data.newdate), newTime: hhmm(data.newtime), full: flag(data.fullybooked), car: data.car?.replace(/\(.*$/, "").trim(),
     seats: num(data.seatsleft), pricePerSeat: num(data.priceperseat),
     notes: [data.notes, data.drivername && `Driver: ${data.drivername}`, data.driverphone && `Phone: ${data.driverphone}`].filter(Boolean).join(". ") || undefined,
   } : undefined;

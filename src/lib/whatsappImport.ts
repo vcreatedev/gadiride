@@ -137,7 +137,7 @@ async function fieldsFrom(p: Parsed) {
   };
 }
 
-/** A trip post: add one (its car found by name), or delete the one with this route and date. */
+/** A trip post: add one (its car found by name), update or delete the one with this route and date. */
 async function processTrip(p: Parsed) {
   const wc = getWriteClient();
   const t = p.trip!;
@@ -153,20 +153,43 @@ async function processTrip(p: Parsed) {
     flush();
     return { action: "deleted", message: `Deleted trip ${p.name}.` };
   }
-  if (p.action === "update") throw new Error("Trips cannot be updated by WhatsApp: delete it and post it again.");
+  // The cars live in the live dataset on the test site, so look there
+  const carFor = async (name: string) => {
+    const cars = await (testOverlay ? wc.withConfig({ dataset: LIVE_DATASET }) : wc).fetch<{ _id: string; name: string }[]>(`*[_type == "vehicle" && group == "cars" && !(_id in path("drafts.**"))]{_id, name}`);
+    const car = cars.find((c) => c.name.trim().toLowerCase().includes(name.toLowerCase()));
+    if (!car) throw new Error(`No car named "${name}". Cars: ${cars.map((c) => c.name.trim()).join(", ")}.`);
+    return car;
+  };
+  const schedule = scheduleOf(p) as { liveFrom?: string; liveUntil?: string };
+  if (p.action === "update") {
+    if (!t.date) throw new Error('Say which trip: "Route: Hyderabad → Vijayawada" and "Date: 02-12-2026" (add "Time:" if there are several that day).');
+    const rows = await wc.fetch<{ _id: string; time: string }[]>(`${same}{_id, time}`, args);
+    const hit = t.time ? rows.filter((r) => r.time === t.time) : rows;
+    if (!hit.length) throw new Error(`No trip ${p.name}${t.time ? ` at ${t.time}` : ""} found to update.`);
+    if (hit.length > 1) throw new Error(`Several trips ${p.name}: add "Time: 6:00 PM" to say which.`);
+    const set = {
+      ...(t.newDate && { date: t.newDate }), ...(t.newTime && { time: t.newTime }),
+      ...(t.via?.length && { via: t.via }), ...(t.seats !== undefined && { seats: t.seats }),
+      ...(t.pricePerSeat !== undefined && { pricePerSeat: t.pricePerSeat }), ...(t.notes && { notes: t.notes }),
+      ...(t.full !== undefined && { full: t.full }), ...(p.available !== undefined && { available: p.available }),
+      ...(schedule.liveFrom && { liveFrom: schedule.liveFrom }), ...(schedule.liveUntil && { expiresAt: schedule.liveUntil }),
+      ...(t.car && { vehicle: { _type: "reference", _ref: (await carFor(t.car))._id, _weak: true } }),
+    };
+    if (!Object.keys(set).length) throw new Error('Nothing to change. Add lines such as "Seats left: 2" or "New time: 7:00 PM".');
+    await wc.patch(hit[0]._id).set(set).commit();
+    flush();
+    return { action: "updated", message: `Updated trip ${p.name}: ${Object.keys(set).join(", ")}.` };
+  }
   if (!t.date || !t.time) throw new Error('A trip needs "Date: 25-11-2026" and "Time: 6:00 AM".');
   if (!t.car) throw new Error('A trip needs "Car: Innova" (part of a car name on the site).');
-  // The cars live in the live dataset on the test site, so look there
-  const cars = await (testOverlay ? wc.withConfig({ dataset: LIVE_DATASET }) : wc).fetch<{ _id: string; name: string }[]>(`*[_type == "vehicle" && group == "cars" && !(_id in path("drafts.**"))]{_id, name}`);
-  const car = cars.find((c) => c.name.trim().toLowerCase().includes(t.car!.toLowerCase()));
-  if (!car) throw new Error(`No car named "${t.car}". Cars: ${cars.map((c) => c.name.trim()).join(", ")}.`);
+  const car = await carFor(t.car);
   if ((await wc.fetch<number>(`count(${same})`, args)) && (await wc.fetch<number>(`count(${same}[time == $time && vehicle._ref == $car])`, { ...args, time: t.time, car: car._id }))) {
     throw new Error(`Trip ${p.name} at ${t.time} with ${car.name.trim()} is already there.`);
   }
   await wc.create({
     _type: "trip", vehicle: { _type: "reference", _ref: car._id, _weak: true }, from: t.from, to: t.to,
     ...(t.via?.length && { via: t.via }), date: t.date, time: t.time, seats: t.seats ?? 3, full: false, available: true,
-    ...(() => { const s = scheduleOf(p) as { liveFrom?: string; liveUntil?: string }; return { ...(s.liveFrom && { liveFrom: s.liveFrom }), ...(s.liveUntil && { expiresAt: s.liveUntil }) }; })(),
+    ...(schedule.liveFrom && { liveFrom: schedule.liveFrom }), ...(schedule.liveUntil && { expiresAt: schedule.liveUntil }),
     ...(t.pricePerSeat !== undefined && { pricePerSeat: t.pricePerSeat }), ...(t.notes && { notes: t.notes }),
   });
   flush();
