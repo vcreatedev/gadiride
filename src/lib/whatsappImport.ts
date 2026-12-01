@@ -178,6 +178,7 @@ export async function processOperation(p: Parsed, photoUrls: string[] = []) {
   if (p.kind === "trip") return processTrip(p);
   const wc = getWriteClient();
   const label = p.kind === "driver" ? "driver" : "vehicle";
+  if (p.kind === "vehicle" && !p.vehicleNo) throw new Error('Vehicle no is required: add a line like "Vehicle no: AP09AB1234".');
   if (!p.name && !(p.kind === "vehicle" && p.vehicleNo)) throw new Error(`Say which ${label}: add a line like "Name: Maruti Swift"${p.kind === "vehicle" ? ' or "Vehicle no: AP09AB1234"' : ""}.`);
   let found = await findByName(p.kind, refOf(p));
   // An update that names a vehicle and gives its number for the first time: attach the number to it
