@@ -137,54 +137,56 @@ async function fieldsFrom(p: Parsed) {
   };
 }
 
-/** A trip post: add one (its car found by name), update or delete the one with this route and date. */
+/** A trip post: add one, or update or delete the one with this route, date and car. The car is named by its Vehicle no. */
 async function processTrip(p: Parsed) {
   const wc = getWriteClient();
   const t = p.trip!;
   if (!t.from || !t.to) throw new Error('Say the route: "Route: Hyderabad → Vijayawada".');
-  const same = `*[_type == "trip" && !(_id in path("drafts.**")) && lower(from) == $f && lower(to) == $t && date == $d]`;
-  const args = { f: t.from.toLowerCase(), t: t.to.toLowerCase(), d: t.date ?? "" };
+  if (!p.vehicleNo) throw new Error('Vehicle no is required: the number of the car on the trip, e.g. "Vehicle no: AP09AB1234".');
+  // The cars live in the live dataset on the test site, so look there
+  const carByNumber = async (no: string) => {
+    const car = await (testOverlay ? wc.withConfig({ dataset: LIVE_DATASET }) : wc).fetch<{ _id: string; name: string } | null>(
+      `*[_type == "vehicle" && group == "cars" && vehicleNumber == $v && !(_id in path("drafts.**"))][0]{_id, name}`,
+      { v: no },
+    );
+    if (!car) throw new Error(`No car with Vehicle no ${no}. Give the car its number first: "Action: update", its "Name:" and "Vehicle no:".`);
+    return car;
+  };
+  const car = await carByNumber(p.vehicleNo);
+  const same = `*[_type == "trip" && !(_id in path("drafts.**")) && lower(from) == $f && lower(to) == $t && date == $d && vehicle._ref == $c]`;
+  const args = { f: t.from.toLowerCase(), t: t.to.toLowerCase(), d: t.date ?? "", c: car._id };
   if (p.action === "delete") {
     const ids = await wc.fetch<string[]>(`${same}._id`, args);
-    if (!ids.length) throw new Error(`No trip ${p.name} found.`);
+    if (!ids.length) throw new Error(`No trip ${p.name} with ${p.vehicleNo} found.`);
     const tx = wc.transaction();
     ids.forEach((id) => tx.delete(id).delete(`drafts.${id}`));
     await tx.commit();
     flush();
-    return { action: "deleted", message: `Deleted trip ${p.name}.` };
+    return { action: "deleted", message: `Deleted trip ${p.name} (${p.vehicleNo}).` };
   }
-  // The cars live in the live dataset on the test site, so look there
-  const carFor = async (name: string) => {
-    const cars = await (testOverlay ? wc.withConfig({ dataset: LIVE_DATASET }) : wc).fetch<{ _id: string; name: string }[]>(`*[_type == "vehicle" && group == "cars" && !(_id in path("drafts.**"))]{_id, name}`);
-    const car = cars.find((c) => c.name.trim().toLowerCase().includes(name.toLowerCase()));
-    if (!car) throw new Error(`No car named "${name}". Cars: ${cars.map((c) => c.name.trim()).join(", ")}.`);
-    return car;
-  };
   const schedule = scheduleOf(p) as { liveFrom?: string; liveUntil?: string };
   if (p.action === "update") {
-    if (!t.date) throw new Error('Say which trip: "Route: Hyderabad → Vijayawada" and "Date: 02-12-2026" (add "Time:" if there are several that day).');
+    if (!t.date) throw new Error('Say which trip: "Route: Hyderabad → Vijayawada", "Date: 02-12-2026" and "Vehicle no:" (add "Time:" if the car has several that day).');
     const rows = await wc.fetch<{ _id: string; time: string }[]>(`${same}{_id, time}`, args);
     const hit = t.time ? rows.filter((r) => r.time === t.time) : rows;
-    if (!hit.length) throw new Error(`No trip ${p.name}${t.time ? ` at ${t.time}` : ""} found to update.`);
-    if (hit.length > 1) throw new Error(`Several trips ${p.name}: add "Time: 6:00 PM" to say which.`);
+    if (!hit.length) throw new Error(`No trip ${p.name} with ${p.vehicleNo}${t.time ? ` at ${t.time}` : ""} found to update.`);
+    if (hit.length > 1) throw new Error(`Several trips ${p.name} with ${p.vehicleNo}: add "Time: 6:00 PM" to say which.`);
     const set = {
       ...(t.newDate && { date: t.newDate }), ...(t.newTime && { time: t.newTime }),
       ...(t.via?.length && { via: t.via }), ...(t.seats !== undefined && { seats: t.seats }),
       ...(t.pricePerSeat !== undefined && { pricePerSeat: t.pricePerSeat }), ...(t.notes && { notes: t.notes }),
       ...(t.full !== undefined && { full: t.full }), ...(p.available !== undefined && { available: p.available }),
       ...(schedule.liveFrom && { liveFrom: schedule.liveFrom }), ...(schedule.liveUntil && { expiresAt: schedule.liveUntil }),
-      ...(t.car && { vehicle: { _type: "reference", _ref: (await carFor(t.car))._id, _weak: true } }),
+      ...(t.newVehicleNo && { vehicle: { _type: "reference", _ref: (await carByNumber(t.newVehicleNo))._id, _weak: true } }),
     };
     if (!Object.keys(set).length) throw new Error('Nothing to change. Add lines such as "Seats left: 2" or "New time: 7:00 PM".');
     await wc.patch(hit[0]._id).set(set).commit();
     flush();
-    return { action: "updated", message: `Updated trip ${p.name}: ${Object.keys(set).join(", ")}.` };
+    return { action: "updated", message: `Updated trip ${p.name} (${p.vehicleNo}): ${Object.keys(set).join(", ")}.` };
   }
   if (!t.date || !t.time) throw new Error('A trip needs "Date: 25-11-2026" and "Time: 6:00 AM".');
-  if (!t.car) throw new Error('A trip needs "Car: Innova" (part of a car name on the site).');
-  const car = await carFor(t.car);
-  if ((await wc.fetch<number>(`count(${same})`, args)) && (await wc.fetch<number>(`count(${same}[time == $time && vehicle._ref == $car])`, { ...args, time: t.time, car: car._id }))) {
-    throw new Error(`Trip ${p.name} at ${t.time} with ${car.name.trim()} is already there.`);
+  if (await wc.fetch<number>(`count(${same}[time == $time])`, { ...args, time: t.time })) {
+    throw new Error(`Trip ${p.name} at ${t.time} with ${p.vehicleNo} is already there.`);
   }
   await wc.create({
     _type: "trip", vehicle: { _type: "reference", _ref: car._id, _weak: true }, from: t.from, to: t.to,
