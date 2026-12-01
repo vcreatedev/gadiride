@@ -178,3 +178,4 @@ Mileage: 20 km/l
 - **Delete**: `Action: delete` and `Name`.
 - **Hide / show**: `Show: no` or `Show: yes`. `Featured: yes` puts it in "Popular right now".
 - **Drivers**: add `Kind: driver` (or `Action: add driver`), then `Name`, `Location`, `Area`, `Pincode`, `Experience`, `Licence`, `Duty`, `Drives`, `Languages`, `About`, `Verified`. One photo sets the face photo.
+- **Today trips**: `Route: Hyderabad → Vijayawada`, `Stops: Suryapet, Kodad`, `Date: 25-11-2026`, `Time: 6:00 AM`, `Car: Innova` (part of a car's name), `Seats left: 4`, `Price per seat: 600`, and optionally `Driver name`, `Driver phone` (saved in the trip's notes). Delete one with `Action: delete`, `Route` and `Date`. Trips are not updated by WhatsApp: delete and post again. Write places in English, like the cities in the admin, so searches match.

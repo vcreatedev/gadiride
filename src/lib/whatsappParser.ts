@@ -11,7 +11,7 @@ import { specPresets } from "@/sanity/vehicleForm";
  * A driver post is recognised by Kind: driver, "Action: add driver", or any driver-only key.
  */
 export type Action = "add" | "update" | "delete";
-export type Kind = "vehicle" | "driver";
+export type Kind = "vehicle" | "driver" | "trip";
 
 export type Parsed = {
   action: Action;
@@ -36,12 +36,14 @@ export type Parsed = {
   drives?: string[];
   languages?: string[];
   verified?: boolean;
+  trip?: { from: string; to: string; via?: string[]; date?: string; time?: string; car?: string; seats?: number; pricePerSeat?: number; notes?: string };
 };
 
 const ALIASES: Record<string, string> = {
   action: "action", cmd: "action", command: "action",
   kind: "kind", for: "kind",
-  name: "name", title: "name", vehicle: "name", car: "name", vehiclename: "name", drivername: "name",
+  name: "name", title: "name", vehicle: "name", vehiclename: "name", drivername: "drivername", driverphone: "driverphone",
+  car: "car", route: "route", from: "from", to: "to", stops: "stops", via: "stops", date: "date", time: "time", seatsleft: "seatsleft", priceperseat: "priceperseat", notes: "notes", note: "notes",
   rename: "rename", newname: "rename",
   type: "type", vehicletype: "type",
   location: "location", city: "location",
@@ -77,6 +79,23 @@ const flag = (v?: string) => {
   return !/^(no|false|0|off|hide|hidden|n)$/i.test(v.trim());
 };
 
+/** "25-11-2026", "25/11/26" or "2026-11-25" -> "2026-11-25" */
+function isoDate(v?: string) {
+  const m = v?.match(/(\d{1,4})[-/.](\d{1,2})[-/.](\d{1,4})/);
+  if (!m) return undefined;
+  const [a, b, c] = m.slice(1);
+  const [y, mo, d] = a.length === 4 ? [a, b, c] : [c.length === 2 ? `20${c}` : c, b, a];
+  return `${y}-${mo.padStart(2, "0")}-${d.padStart(2, "0")}`;
+}
+/** "6:00 AM", "6 pm", "18:30" -> "HH:MM" */
+function hhmm(v?: string) {
+  const m = v?.match(/(\d{1,2})(?::(\d{2}))?\s*([ap]m)?/i);
+  if (!m) return undefined;
+  let h = Number(m[1]);
+  if (m[3]) h = (h % 12) + (m[3].toLowerCase() === "pm" ? 12 : 0);
+  return `${String(h).padStart(2, "0")}:${m[2] ?? "00"}`;
+}
+
 export function parseWhatsAppText(raw: string): Parsed {
   const lines = String(raw || "").split("\n").map((l) => l.trim()).filter(Boolean);
   const data: Record<string, string> = {};
@@ -100,11 +119,13 @@ export function parseWhatsAppText(raw: string): Parsed {
 
   const rawAction = (data.action || "").toLowerCase();
   const action: Action = /del|remove/.test(rawAction) ? "delete" : /update|edit|change/.test(rawAction) ? "update" : "add";
-  const kind: Kind =
+  const isTrip = /trip/i.test(data.kind || "") || /trip/.test(rawAction) || "route" in data || ("from" in data && "to" in data);
+  const kind: Kind = isTrip ? "trip" :
     /driver/i.test(data.kind || "") || /driver/.test(rawAction) || DRIVER_ONLY.some((k) => k in data) ? "driver" : "vehicle";
 
   // "Maruti Swift" alone on the first line names a new vehicle
-  let name = data.name || "";
+  let name = data.name || (kind === "driver" ? data.drivername : "") || "";
+  if (kind === "trip") name = "";
   if (!name && action === "add" && lines[0] && !/[:=]/.test(lines[0]) && lines[0].length < 80) name = lines[0];
 
   // "Specs: Seats=5, Bonnet=Long" still works, for labels that are not in the form's list
@@ -116,8 +137,17 @@ export function parseWhatsAppText(raw: string): Parsed {
     ...specLines,
   ];
 
+  const [rf, rt] = (data.route || "").split(/\s*(?:→|->|=>|to|-)\s*/i);
+  const from = (data.from || rf || "").trim(), to = (data.to || rt || "").trim();
+  const trip = kind === "trip" ? {
+    from, to, via: list(data.stops), date: isoDate(data.date), time: hhmm(data.time), car: data.car?.replace(/\(.*$/, "").trim(),
+    seats: num(data.seatsleft), pricePerSeat: num(data.priceperseat),
+    notes: [data.notes, data.drivername && `Driver: ${data.drivername}`, data.driverphone && `Phone: ${data.driverphone}`].filter(Boolean).join(". ") || undefined,
+  } : undefined;
+  if (trip) name = `${from} to ${to}${trip.date ? ` on ${trip.date}` : ""}`;
+
   return {
-    action, kind, name: name.trim(),
+    action, kind, name: name.trim(), trip,
     rename: data.rename, type: data.type?.trim(),
     location: data.location?.trim(), area: data.area, pincode: data.pincode?.replace(/\s/g, ""),
     pricePerDay: num(data.price), summary: data.summary,

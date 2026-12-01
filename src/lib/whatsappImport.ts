@@ -1,12 +1,13 @@
 import { revalidateTag } from "next/cache";
 import { randomUUID } from "node:crypto";
 import { client } from "@/sanity/client";
+import { LIVE_DATASET, testOverlay } from "@/sanity/env";
 import { LOCATION_OPTIONS } from "@/data/cities";
 import { SANITY_TAG } from "@/lib/content";
 import type { Kind, Parsed } from "@/lib/whatsappParser";
 import { defaultSpecs, defaultSummary, freeSlug, slugify } from "@/sanity/vehicleForm";
 
-const TYPE_OF: Record<Kind, string> = { vehicle: "vehicle", driver: "driver" };
+const TYPE_OF: Record<Kind, string> = { vehicle: "vehicle", driver: "driver", trip: "trip" };
 const MAX_PHOTOS = 13; // the vehicle form's limit
 const newKey = () => randomUUID().replace(/-/g, "").slice(0, 12);
 
@@ -107,8 +108,44 @@ async function fieldsFrom(p: Parsed) {
   };
 }
 
+/** A trip post: add one (its car found by name), or delete the one with this route and date. */
+async function processTrip(p: Parsed) {
+  const wc = getWriteClient();
+  const t = p.trip!;
+  if (!t.from || !t.to) throw new Error('Say the route: "Route: Hyderabad → Vijayawada".');
+  const same = `*[_type == "trip" && !(_id in path("drafts.**")) && lower(from) == $f && lower(to) == $t && date == $d]`;
+  const args = { f: t.from.toLowerCase(), t: t.to.toLowerCase(), d: t.date ?? "" };
+  if (p.action === "delete") {
+    const ids = await wc.fetch<string[]>(`${same}._id`, args);
+    if (!ids.length) throw new Error(`No trip ${p.name} found.`);
+    const tx = wc.transaction();
+    ids.forEach((id) => tx.delete(id).delete(`drafts.${id}`));
+    await tx.commit();
+    flush();
+    return { action: "deleted", message: `Deleted trip ${p.name}.` };
+  }
+  if (p.action === "update") throw new Error("Trips cannot be updated by WhatsApp: delete it and post it again.");
+  if (!t.date || !t.time) throw new Error('A trip needs "Date: 25-11-2026" and "Time: 6:00 AM".');
+  if (!t.car) throw new Error('A trip needs "Car: Innova" (part of a car name on the site).');
+  // The cars live in the live dataset on the test site, so look there
+  const cars = await (testOverlay ? wc.withConfig({ dataset: LIVE_DATASET }) : wc).fetch<{ _id: string; name: string }[]>(`*[_type == "vehicle" && group == "cars" && !(_id in path("drafts.**"))]{_id, name}`);
+  const car = cars.find((c) => c.name.trim().toLowerCase().includes(t.car!.toLowerCase()));
+  if (!car) throw new Error(`No car named "${t.car}". Cars: ${cars.map((c) => c.name.trim()).join(", ")}.`);
+  if ((await wc.fetch<number>(`count(${same})`, args)) && (await wc.fetch<number>(`count(${same}[time == $time && vehicle._ref == $car])`, { ...args, time: t.time, car: car._id }))) {
+    throw new Error(`Trip ${p.name} at ${t.time} with ${car.name.trim()} is already there.`);
+  }
+  await wc.create({
+    _type: "trip", vehicle: { _type: "reference", _ref: car._id, _weak: true }, from: t.from, to: t.to,
+    ...(t.via?.length && { via: t.via }), date: t.date, time: t.time, seats: t.seats ?? 3, full: false, available: true,
+    ...(t.pricePerSeat !== undefined && { pricePerSeat: t.pricePerSeat }), ...(t.notes && { notes: t.notes }),
+  });
+  flush();
+  return { action: "created", message: `Added trip ${p.name} (${car.name.trim()}, ${t.time}).` };
+}
+
 /** Adds, updates or deletes the vehicle or driver a post describes, with the photos sent with it. */
 export async function processOperation(p: Parsed, photoUrls: string[] = []) {
+  if (p.kind === "trip") return processTrip(p);
   const wc = getWriteClient();
   const label = p.kind === "driver" ? "driver" : "vehicle";
   if (!p.name) throw new Error(`Say which ${label}: add a line like "Name: Maruti Swift".`);
