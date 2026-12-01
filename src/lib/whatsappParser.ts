@@ -124,6 +124,11 @@ export function parseWhatsAppText(raw: string): Parsed {
   let current: string | null = null;
 
   for (const line of lines) {
+    // A note in brackets (e.g. "(Photos: optional...)") is for the reader: skipped, and it ends the field above
+    if (/^[([#*-]/.test(line)) {
+      current = null;
+      continue;
+    }
     const m = line.match(/^([A-Za-z\s]+)[:\-=]\s*(.*)$/);
     const key = m && ALIASES[keyOf(m[1])];
     const spec = m && SPEC_LABELS.get(keyOf(m[1]));
