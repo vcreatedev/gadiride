@@ -138,7 +138,7 @@ async function fieldsFrom(p: Parsed) {
 }
 
 /** A trip post: add one, or update or delete the one with this route, date and car. The car is named by its Vehicle no. */
-async function processTrip(p: Parsed) {
+async function processTrip(p: Parsed, photoUrls: string[] = []) {
   const wc = getWriteClient();
   const t = p.trip!;
   if (!t.from || !t.to) throw new Error('Say the route: "Route: Hyderabad → Vijayawada".');
@@ -165,6 +165,9 @@ async function processTrip(p: Parsed) {
     return { action: "deleted", message: `Deleted trip ${p.name} (${p.vehicleNo}).` };
   }
   const schedule = scheduleOf(p) as { liveFrom?: string; liveUntil?: string };
+  // The first photo sent is the trip's photo; with none the site shows the car's photo
+  const photoRef = photoUrls[0] ? await uploadPhoto(photoUrls[0], p.name) : undefined;
+  const photo = photoRef && { photo: { _type: "image", asset: { _type: "reference", _ref: photoRef } } };
   if (p.action === "update") {
     if (!t.date) throw new Error('Say which trip: "Route: Hyderabad → Vijayawada", "Date: 02-12-2026" and "Vehicle no:" (add "Time:" if the car has several that day).');
     const rows = await wc.fetch<{ _id: string; time: string }[]>(`${same}{_id, time}`, args);
@@ -177,6 +180,7 @@ async function processTrip(p: Parsed) {
       ...(t.pricePerSeat !== undefined && { pricePerSeat: t.pricePerSeat }), ...(t.notes && { notes: t.notes }),
       ...(t.full !== undefined && { full: t.full }), ...(p.available !== undefined && { available: p.available }),
       ...(schedule.liveFrom && { liveFrom: schedule.liveFrom }), ...(schedule.liveUntil && { expiresAt: schedule.liveUntil }),
+      ...photo,
       ...(t.newVehicleNo && { vehicle: { _type: "reference", _ref: (await carByNumber(t.newVehicleNo))._id, _weak: true } }),
     };
     if (!Object.keys(set).length) throw new Error('Nothing to change. Add lines such as "Seats left: 2" or "New time: 7:00 PM".');
@@ -193,6 +197,7 @@ async function processTrip(p: Parsed) {
     ...(t.via?.length && { via: t.via }), date: t.date, time: t.time, seats: t.seats ?? 3, full: false, available: true,
     ...(schedule.liveFrom && { liveFrom: schedule.liveFrom }), ...(schedule.liveUntil && { expiresAt: schedule.liveUntil }),
     ...(t.pricePerSeat !== undefined && { pricePerSeat: t.pricePerSeat }), ...(t.notes && { notes: t.notes }),
+    ...photo,
   });
   flush();
   return { action: "created", message: `Added trip ${p.name} (${car.name.trim()}, ${t.time}).` };
@@ -200,7 +205,7 @@ async function processTrip(p: Parsed) {
 
 /** Adds, updates or deletes the vehicle or driver a post describes, with the photos sent with it. */
 export async function processOperation(p: Parsed, photoUrls: string[] = [], retried = false): Promise<{ action: string; message: string }> {
-  if (p.kind === "trip") return processTrip(p);
+  if (p.kind === "trip") return processTrip(p, photoUrls);
   const wc = getWriteClient();
   const label = p.kind === "driver" ? "driver" : "vehicle";
   if (p.kind === "vehicle" && !p.vehicleNo) throw new Error('Vehicle no is required: add a line like "Vehicle no: AP09AB1234".');
@@ -271,9 +276,9 @@ export async function processOperation(p: Parsed, photoUrls: string[] = [], retr
 
 /** Photos from the end of an album, added to the vehicle or driver made a moment ago. */
 export async function appendPhotos(kind: Kind, name: string, photoUrls: string[]) {
+  if (kind !== "vehicle") return { action: "photos_ignored", message: `A ${kind} has one photo.` };
   const found = await findByName(kind, name);
   if (!found) throw new Error(`${kind} "${name}" not found.`);
-  if (kind === "driver") return { action: "photos_ignored", message: "A driver has one photo." };
   const refs = await Promise.all(photoUrls.slice(0, Math.max(0, MAX_PHOTOS - found.count)).map((u) => uploadPhoto(u, name)));
   if (refs.length) await getWriteClient().patch(found._id).setIfMissing({ gallery: [] }).append("gallery", refs.map((r) => photoItem(r, found.name))).commit();
   flush();

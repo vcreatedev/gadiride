@@ -72,7 +72,7 @@ const QUERY = `{
     name, city, location, area, pincode, experience, licence, duty, drives, languages, about, verified, photo${IMG}
   },
   "trips": *[_type == "trip" && available != false && defined(from) && defined(to) && defined(date)] | order(date asc, time asc){
-    "id": _id, from, to, via, date, time, liveFrom, expiresAt, seats, full, pricePerSeat, notes, rules, "car": vehicle->{"slug": slug.current, name}
+    "id": _id, from, to, via, date, time, liveFrom, expiresAt, seats, full, pricePerSeat, notes, rules, photo${IMG}, "car": vehicle->{"slug": slug.current, name}
   },
   "testimonials": *[_type == "testimonial" && hidden != true && defined(quote)] | order(coalesce(order, 100) asc, _createdAt desc){quote, name, detail, rating, photo${IMG}}
 }`;
@@ -83,7 +83,7 @@ type Raw = {
   pages?: ({ _id: string } & Record<string, unknown>)[];
   groups?: { key: GroupId; name?: string; short?: string; blurb?: string; image?: SanityImageDoc; heroImage?: SanityImageDoc; heroImageMobile?: SanityImageDoc; heroFit?: HeroFit; listTitle?: string; seo?: { title?: string; description?: string; image?: SanityImageDoc } }[];
   types?: { id: string; name: string; group: GroupId; art?: ArtId; image?: SanityImageDoc }[];
-  trips?: { id: string; from: string; to: string; via?: string[]; date: string; time?: string; liveFrom?: string; expiresAt?: string; seats?: number; full?: boolean; pricePerSeat?: number; notes?: string; rules?: string[]; car?: { slug?: string; name?: string } }[];
+  trips?: { id: string; from: string; to: string; via?: string[]; date: string; time?: string; liveFrom?: string; expiresAt?: string; seats?: number; full?: boolean; pricePerSeat?: number; notes?: string; rules?: string[]; photo?: SanityImageDoc; car?: { slug?: string; name?: string } }[];
   vehicles?: {
     slug: string; updatedAt?: string; name: string; group: GroupId; location?: string; area?: string; pincode?: string; type?: string; summary?: string;
     specs?: { label: string; value: string }[]; mileage?: string; options?: string[]; pricePerDay?: number; whatsappNumber?: string; phone?: string; featured?: boolean;
@@ -463,7 +463,7 @@ export const getTrips = cache(async (): Promise<Trip[]> => {
         pricePerSeat: t.pricePerSeat ?? undefined,
         notes: t.notes ?? undefined,
         rules: (t.rules ?? []).filter(Boolean),
-        car: { name: v?.name ?? t.car?.name ?? "Car", slug: v?.slug ?? t.car?.slug ?? "", photo: v?.photo, specs: v?.specs ?? [] },
+        car: { name: v?.name ?? t.car?.name ?? "Car", slug: v?.slug ?? t.car?.slug ?? "", photo: toPhoto(t.photo, `${t.from} to ${t.to}`) ?? v?.photo, specs: v?.specs ?? [] },
       };
     });
 });

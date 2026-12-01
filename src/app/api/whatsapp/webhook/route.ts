@@ -172,7 +172,7 @@ export async function POST(req: Request) {
       const parsed = parseWhatsAppText(text);
       const photosWaiting = freshParts(pending, ts).photos.length > 0;
       const isNew = parsed.action === "add" && !(await findByName(parsed.kind, refOf(parsed)).catch(() => true));
-      if (parsed.action === "delete" || parsed.kind === "trip" || (!photosWaiting && !isNew)) return run(parsed, [], context);
+      if (parsed.action === "delete" || (parsed.kind === "trip" && parsed.action !== "add") || (!photosWaiting && !isNew)) return run(parsed, [], context);
     }
 
     await addToPending(pendingKey, { messageId, ts, photos, text });
