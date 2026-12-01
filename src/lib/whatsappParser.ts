@@ -164,7 +164,7 @@ export function parseWhatsAppText(raw: string): Parsed {
     ...specLines,
   ];
 
-  const [rf, rt] = (data.route || "").split(/\s*(?:→|->|=>|to|-)\s*/i);
+  const [rf, rt] = (data.route || "").split(/\s*(?:→|->|=>|\bto\b|-)\s*/i);
   const from = (data.from || rf || "").trim(), to = (data.to || rt || "").trim();
   const trip = kind === "trip" ? {
     from, to, via: list(data.stops), date: isoDate(data.date), time: hhmm(data.time), newDate: isoDate(data.newdate), newTime: hhmm(data.newtime), full: flag(data.fullybooked), car: data.car?.replace(/\(.*$/, "").trim(),
