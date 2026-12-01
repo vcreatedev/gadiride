@@ -8,6 +8,7 @@ import { pageTypes } from "./pages";
 import { driver, service, testimonial, vehicleGroup, vehicleType } from "./catalog";
 import { withVisibility } from "./visibility";
 import { trip } from "./trip";
+import { whatsappUploaders } from "./whatsappUploaders";
 
 export const schemaTypes = [
   homePage,
@@ -22,6 +23,7 @@ export const schemaTypes = [
   faq,
   careerRole,
   siteSettings,
+  whatsappUploaders,
 ].map((t) => withVisibility(t as SchemaTypeDefinition));
 
 /** One document each, with a fixed ID. */
@@ -39,4 +41,5 @@ export const SINGLETONS: Record<string, string> = {
   driversPage: "Drivers page",
   partnerPage: "Attach your vehicle page",
   notFoundPage: "404 page",
+  whatsappUploaders: "WhatsApp uploaders",
 };

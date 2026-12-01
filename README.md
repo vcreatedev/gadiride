@@ -151,3 +151,30 @@ sanity.config.ts       Studio config
 ## Not built
 
 - Online payments, user accounts, live inventory or instant booking confirmation. All enquiries go to WhatsApp.
+
+## WhatsApp uploads
+
+Approved people add, change and delete vehicles and drivers by posting in a WhatsApp group the [Green API](https://green-api.com) number is in. Set `SANITY_API_WRITE_TOKEN` and `WHATSAPP_WEBHOOK_TOKEN` (see `.env.example`), point Green API's webhook URL at `https://<domain>/api/whatsapp/webhook` with `webhookUrlToken` set to the same token, and add the allowed numbers in the admin → **WhatsApp uploaders**.
+
+Post "Key: value" lines, with photos in the same post or sent just before or after it:
+
+```
+Name: Maruti Swift          (add is the default)
+Type: hatchback             (an ID or name from Catalog setup → All vehicle types; sets the group)
+Price: 1499
+Location: Hyderabad
+Area: Ameerpet
+Pincode: 500016
+Description: Easy to drive and park.
+Options: Self drive, With driver
+Seats: 5
+Transmission: Manual
+Fuel: Petrol
+Mileage: 20 km/l
+```
+
+- **Specifications**: one line each, using the labels from the vehicle form's specification list (Seats, Fuel, Transmission, Mileage, AC, Boot space, Airbags, Model year, Luggage, Use, Pushback seats, Payload, Body, Deck, Length, Work, Billing, Operator, Bucket size, Fuel use). Any other label: `Specs: Label=Value, Label=Value`. A new vehicle starts with its group's usual rows and sample description, like one added in the admin.
+- **Update**: `Action: update`, the vehicle's `Name`, then only the lines to change (`Rename: New name` to rename). A specification line changes that row and leaves the others. Photos sent with it are added to the vehicle's photos.
+- **Delete**: `Action: delete` and `Name`.
+- **Hide / show**: `Show: no` or `Show: yes`. `Featured: yes` puts it in "Popular right now".
+- **Drivers**: add `Kind: driver` (or `Action: add driver`), then `Name`, `Location`, `Area`, `Pincode`, `Experience`, `Licence`, `Duty`, `Drives`, `Languages`, `About`, `Verified`. One photo sets the face photo.

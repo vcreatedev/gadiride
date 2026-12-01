@@ -1,6 +1,6 @@
 import type { StructureBuilder, StructureResolver } from "sanity/structure";
 import {
-  AddCircleIcon, CalendarIcon, DashboardIcon,
+  AddCircleIcon, CalendarIcon, CommentIcon, DashboardIcon,
   CaseIcon, CogIcon, DocumentIcon, EarthGlobeIcon, EnvelopeIcon, HelpCircleIcon, HomeIcon, InfoOutlineIcon,
   LinkIcon, MenuIcon, PackageIcon, SearchIcon, TagIcon, ThListIcon, UserIcon, WarningOutlineIcon, WrenchIcon,
 } from "@sanity/icons";
@@ -11,6 +11,7 @@ import SectionsPane from "./SectionsPane";
 import QuickAddPane from "./QuickAddPane";
 import OverviewPane from "./OverviewPane";
 import { testOverlay } from "./env";
+import { WHATSAPP_UPLOADERS_ID } from "@/lib/whatsappUploaders";
 import { liveCopyTemplate } from "./testCopy";
 
 /**
@@ -158,6 +159,11 @@ export const structure: StructureResolver = (S) =>
       pageItem(S, FOOTER),
       S.divider(),
       pageItem(S, SETTINGS),
+      S.listItem()
+        .id("whatsapp-uploaders")
+        .title("WhatsApp uploaders")
+        .icon(CommentIcon)
+        .child(docNode(S, "whatsappUploaders", WHATSAPP_UPLOADERS_ID).title("WhatsApp uploaders")),
       S.listItem()
         .id("catalog")
         .title("Catalog setup")
