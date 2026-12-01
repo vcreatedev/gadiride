@@ -129,7 +129,7 @@ export function parseWhatsAppText(raw: string): Parsed {
     const spec = m && SPEC_LABELS.get(keyOf(m[1]));
     if (m && key) {
       current = key;
-      data[key] = m[2].trim();
+      if (m[2].trim()) data[key] = m[2].trim(); // a blank line in a template means "not given"
     } else if (m && spec) {
       current = null;
       if (m[2].trim()) specLines.push({ label: spec, value: m[2].trim() });
