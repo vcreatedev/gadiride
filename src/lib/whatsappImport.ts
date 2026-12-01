@@ -174,7 +174,7 @@ async function processTrip(p: Parsed) {
 }
 
 /** Adds, updates or deletes the vehicle or driver a post describes, with the photos sent with it. */
-export async function processOperation(p: Parsed, photoUrls: string[] = []) {
+export async function processOperation(p: Parsed, photoUrls: string[] = [], retried = false): Promise<{ action: string; message: string }> {
   if (p.kind === "trip") return processTrip(p);
   const wc = getWriteClient();
   const label = p.kind === "driver" ? "driver" : "vehicle";
@@ -225,12 +225,20 @@ export async function processOperation(p: Parsed, photoUrls: string[] = []) {
     // Same starting rows, sample description and page address as a vehicle added in the admin (vehicleForm.ts)
     const group = (fields as { group?: string }).group;
     const taken = new Set(await wc.fetch<string[]>(`*[_type == "vehicle" && defined(slug.current)].slug.current`));
-    await wc.create({
+    // The ID comes from the vehicle number, so two posts with the same number at the same moment cannot both create it
+    try {
+      await wc.create({
+      _id: `vehicle-reg-${p.vehicleNo!.toLowerCase()}`,
       _type: "vehicle", featured: false, photoFit: "cover", photoBackground: "studio", photoZoom: 100, summary: defaultSummary(group),
       ...base, slug: { _type: "slug", current: freeSlug(slugify(p.name) || "vehicle", taken) },
       specs: mergeSpecs(defaultSpecs(group), specs ?? []),
       ...(refs.length && { gallery: refs.map((r) => photoItem(r, p.name)) }),
-    });
+      });
+    } catch (error) {
+      // Someone just added this number: it is an update now
+      if (!retried && (error as { statusCode?: number }).statusCode === 409) return processOperation(p, photoUrls, true);
+      throw error;
+    }
   }
   flush();
   return { action: "created", message: `Added ${label} "${p.name}"${refs.length ? ` with ${refs.length} photo${refs.length > 1 ? "s" : ""}` : ""}.` };
