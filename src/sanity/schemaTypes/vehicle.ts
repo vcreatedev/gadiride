@@ -195,6 +195,24 @@ export const vehicle = defineType({
       components: { input: SiteContactInput },
       validation: (r) => r.custom(contactNumber),
     }),
+    defineField({
+      name: "vehicleNumber",
+      title: "Vehicle number (private, optional)",
+      type: "string",
+      placeholder: "e.g. AP09AB1234",
+      description: "Never shown on the website. WhatsApp posts use it to find this vehicle to update or delete it, and to avoid adding it twice. Capital letters and digits only, no spaces.",
+      validation: (r) =>
+        r.custom(async (v, ctx) => {
+          if (!v) return true;
+          if (!/^[A-Z0-9]{6,12}$/.test(v)) return "Capital letters and digits only, no spaces, e.g. AP09AB1234";
+          const id = String((ctx.document as { _id?: string } | undefined)?._id ?? "").replace(/^drafts\./, "");
+          const used = await ctx.getClient({ apiVersion: "2025-01-01" }).fetch<number>(
+            `count(*[_type == "vehicle" && vehicleNumber == $v && !(_id in [$id, "drafts." + $id])])`,
+            { v, id },
+          );
+          return used ? "Another vehicle already has this number" : true;
+        }),
+    }),
     defineField({ name: "available", title: "Show on website", type: "boolean", initialValue: true }),
     defineField({
       name: "liveFrom",

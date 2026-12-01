@@ -18,6 +18,8 @@ export type Parsed = {
   kind: Kind;
   name: string;
   rename?: string;
+  /** Registration number, capitals and digits only. Never shown on the website. */
+  vehicleNo?: string;
   type?: string;
   location?: string;
   area?: string;
@@ -46,6 +48,7 @@ export type Parsed = {
 const ALIASES: Record<string, string> = {
   action: "action", cmd: "action", command: "action",
   kind: "kind", for: "kind",
+  vehicleno: "vehicleno", vehiclenumber: "vehicleno", regno: "vehicleno", registration: "vehicleno", registrationno: "vehicleno", plate: "vehicleno", plateno: "vehicleno", numberplate: "vehicleno", carno: "vehicleno",
   name: "name", title: "name", vehicle: "name", vehiclename: "name", drivername: "drivername", driverphone: "driverphone",
   livefrom: "livefrom", showfrom: "livefrom", startdate: "livefrom", start: "livefrom",
   liveuntil: "liveuntil", showuntil: "liveuntil", enddate: "liveuntil", end: "liveuntil", until: "liveuntil", expires: "liveuntil",
@@ -111,6 +114,9 @@ function hhmm(v?: string) {
   return `${String(h).padStart(2, "0")}:${m[2] ?? "00"}`;
 }
 
+/** How a post names its vehicle: by number when it has one (a name can be shared), else by name. "#" marks a number. */
+export const refOf = (p: Pick<Parsed, "kind" | "name" | "vehicleNo">) => (p.kind === "vehicle" && p.vehicleNo ? `#${p.vehicleNo}` : p.name);
+
 export function parseWhatsAppText(raw: string): Parsed {
   const lines = String(raw || "").split("\n").map((l) => l.trim()).filter(Boolean);
   const data: Record<string, string> = {};
@@ -164,7 +170,7 @@ export function parseWhatsAppText(raw: string): Parsed {
   return {
     action, kind, name: name.trim(), trip,
     liveFrom: whenIst(data.livefrom, false), liveUntil: whenIst(data.liveuntil, true), days: num(data.days),
-    rename: data.rename, type: data.type?.trim(),
+    rename: data.rename, vehicleNo: data.vehicleno?.toUpperCase().replace(/[^A-Z0-9]/g, "") || undefined, type: data.type?.trim(),
     location: data.location?.trim(), area: data.area, pincode: data.pincode?.replace(/\s/g, ""),
     pricePerDay: num(data.price), summary: data.summary,
     options: list(data.options), specs: specs.length ? specs : undefined,

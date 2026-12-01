@@ -4,7 +4,7 @@ import { client } from "@/sanity/client";
 import { LIVE_DATASET, testOverlay } from "@/sanity/env";
 import { LOCATION_OPTIONS } from "@/data/cities";
 import { SANITY_TAG } from "@/lib/content";
-import type { Kind, Parsed } from "@/lib/whatsappParser";
+import { refOf, type Kind, type Parsed } from "@/lib/whatsappParser";
 import { defaultSpecs, defaultSummary, freeSlug, slugify } from "@/sanity/vehicleForm";
 
 const TYPE_OF: Record<Kind, string> = { vehicle: "vehicle", driver: "driver", trip: "trip" };
@@ -33,14 +33,20 @@ export function getWriteClient() {
 
 type Found = { _id: string; name: string; slug?: string; count: number; specs?: SpecRow[] };
 
-/** The published vehicle or driver with this name (case-insensitive). */
-export async function findByName(kind: Kind, name: string): Promise<Found | null> {
-  const n = name.trim().toLowerCase();
+/**
+ * The published vehicle, driver or trip a post means. "#AP09AB1234" is a vehicle number (exact);
+ * anything else is a name (case-insensitive), and if several vehicles share it the post must say which by number.
+ * `unnumbered` only looks at vehicles that have no number yet (to give one to an existing vehicle).
+ */
+export async function findByName(kind: Kind, ref: string, unnumbered = false): Promise<Found | null> {
+  const n = ref.trim().toLowerCase();
   if (!n) return null;
-  return getWriteClient().fetch(
-    `*[_type == $t && !(_id in path("drafts.**")) && lower(name) == $n][0]{ _id, name, "slug": slug.current, "count": count(gallery), specs }`,
-    { t: TYPE_OF[kind], n },
-  );
+  const pick = `{ _id, name, "slug": slug.current, "count": count(gallery), specs }`;
+  const base = `_type == $t && !(_id in path("drafts.**"))`;
+  if (ref.startsWith("#")) return getWriteClient().fetch(`*[${base} && vehicleNumber == $v][0]${pick}`, { t: TYPE_OF[kind], v: ref.slice(1).toUpperCase() });
+  const rows: Found[] = await getWriteClient().fetch(`*[${base} && lower(name) == $n${unnumbered ? " && !defined(vehicleNumber)" : ""}]${pick}`, { t: TYPE_OF[kind], n });
+  if (rows.length > 1) throw new Error(`Several vehicles are named "${ref}": add a line like "Vehicle no: AP09AB1234" to say which.`);
+  return rows[0] ?? null;
 }
 
 const flush = () => revalidateTag(SANITY_TAG);
@@ -114,11 +120,13 @@ async function fieldsFrom(p: Parsed) {
       ...(p.verified !== undefined && { verified: p.verified }),
     };
   }
+  if (p.vehicleNo && !/^[A-Z0-9]{6,12}$/.test(p.vehicleNo)) throw new Error(`Vehicle no "${p.vehicleNo}" must be 6 to 12 letters and digits, e.g. AP09AB1234.`);
   const type = p.type ? await findType(p.type) : null;
   if (p.type && !type) throw new Error(`Vehicle type "${p.type}" not found. Use one from Catalog setup → All vehicle types (e.g. hatchback, sedan, suv, tempo, truck).`);
   return {
     ...own,
     ...(type && { type: { _type: "reference", _ref: type._id }, group: type.group }),
+    ...(p.vehicleNo && { vehicleNumber: p.vehicleNo }),
     ...(p.pricePerDay !== undefined && { pricePerDay: p.pricePerDay }),
     ...(p.summary !== undefined && { summary: p.summary }),
     ...(p.options && { options: p.options }),
@@ -170,11 +178,13 @@ export async function processOperation(p: Parsed, photoUrls: string[] = []) {
   if (p.kind === "trip") return processTrip(p);
   const wc = getWriteClient();
   const label = p.kind === "driver" ? "driver" : "vehicle";
-  if (!p.name) throw new Error(`Say which ${label}: add a line like "Name: Maruti Swift".`);
-  const found = await findByName(p.kind, p.name);
+  if (!p.name && !(p.kind === "vehicle" && p.vehicleNo)) throw new Error(`Say which ${label}: add a line like "Name: Maruti Swift"${p.kind === "vehicle" ? ' or "Vehicle no: AP09AB1234"' : ""}.`);
+  let found = await findByName(p.kind, refOf(p));
+  // An update that names a vehicle and gives its number for the first time: attach the number to it
+  if (!found && p.kind === "vehicle" && p.vehicleNo && p.name && p.action === "update") found = await findByName(p.kind, p.name, true);
 
   if (p.action === "delete") {
-    if (!found) throw new Error(`No ${label} named "${p.name}" found.`);
+    if (!found) throw new Error(`No ${label} ${p.name ? `named "${p.name}"` : `with number ${p.vehicleNo}`} found.`);
     await wc.transaction().delete(found._id).delete(`drafts.${found._id}`).commit();
     flush();
     return { action: "deleted", message: `Deleted ${label} "${found.name}" from the website.` };
@@ -200,9 +210,10 @@ export async function processOperation(p: Parsed, photoUrls: string[] = []) {
     return { action: refs.length ? "updated_with_photos" : "updated", message: `Updated ${label} "${p.rename || found.name}"${refs.length ? ` (+${refs.length} photo${refs.length > 1 ? "s" : ""})` : ""}.` };
   }
 
-  if (p.action === "update") throw new Error(`No ${label} named "${p.name}" found to update.`);
+  if (p.action === "update") throw new Error(`No ${label} ${p.name ? `named "${p.name}"` : `with number ${p.vehicleNo}`} found to update.`);
 
   // New one
+  if (!p.name) throw new Error(`Cannot add the ${label}: missing "Name".`);
   if (p.kind === "vehicle" && !p.type) throw new Error('Cannot add the vehicle: missing "Type" (e.g. Type: hatchback).');
   const refs = await Promise.all((p.kind === "driver" ? photoUrls.slice(0, 1) : photoUrls.slice(0, MAX_PHOTOS)).map((u) => uploadPhoto(u, p.name)));
   const base = { name: p.name, available: true, order: 0, location: "Hyderabad", ...fields };

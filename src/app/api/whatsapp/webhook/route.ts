@@ -1,5 +1,5 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
-import { parseWhatsAppText, type Parsed } from "@/lib/whatsappParser";
+import { parseWhatsAppText, refOf, type Parsed } from "@/lib/whatsappParser";
 import { appendPhotos, findByName, getWriteClient, processOperation } from "@/lib/whatsappImport";
 import { WHATSAPP_UPLOADERS_ID, normalizePhone } from "@/lib/whatsappUploaders";
 import { SETTLE_MS, TEXT_WAIT_MS, addToPending, alreadySeen, claimPost, claimStragglers, freshParts, getPending, pendingId } from "@/lib/whatsappBatch";
@@ -70,7 +70,7 @@ const done = (payload: Record<string, unknown>) => Response.json(payload);
 /* What a post is about, as "kind:name", so late album photos can find it */
 function keyFor(text: string) {
   const p = parseWhatsAppText(text);
-  return `${p.kind}:${(p.name || `new-${randomUUID().slice(0, 6)}`).toLowerCase()}`;
+  return `${p.kind}:${(refOf(p) || `new-${randomUUID().slice(0, 6)}`).toLowerCase()}`;
 }
 
 async function run(parsed: Parsed, photos: string[], context: Record<string, unknown>) {
@@ -164,7 +164,7 @@ export async function POST(req: Request) {
     if (photos.length === 0) {
       const parsed = parseWhatsAppText(text);
       const photosWaiting = freshParts(pending, ts).photos.length > 0;
-      const isNew = parsed.action === "add" && !(await findByName(parsed.kind, parsed.name));
+      const isNew = parsed.action === "add" && !(await findByName(parsed.kind, refOf(parsed)).catch(() => true));
       if (parsed.action === "delete" || parsed.kind === "trip" || (!photosWaiting && !isNew)) return run(parsed, [], context);
     }
 
