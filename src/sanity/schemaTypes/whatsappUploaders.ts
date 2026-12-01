@@ -43,6 +43,33 @@ export const whatsappUploaders = defineType({
         }),
       ],
     }),
+    defineField({
+      name: "groups",
+      title: "Allowed groups",
+      description: "Everyone in these WhatsApp groups can add, change and delete, with no need to list their numbers. Only add a group whose members you trust. Find a group's ID in the webhook's recent logs, or ask the developer. Changes apply after you Publish.",
+      type: "array",
+      of: [
+        defineArrayMember({
+          name: "group",
+          type: "object",
+          fields: [
+            defineField({ name: "name", title: "Group name", type: "string", validation: (r) => r.required() }),
+            defineField({
+              name: "chatId",
+              title: "Group ID",
+              type: "string",
+              description: "Looks like 120363431390196791@g.us",
+              validation: (r) => r.required().regex(/^\d{10,}(@g\.us)?$/, { name: "group ID, e.g. 120363431390196791@g.us" }),
+            }),
+            defineField({ name: "active", title: "Allowed", description: "Turn off to pause this group without deleting it.", type: "boolean", initialValue: true }),
+          ],
+          preview: {
+            select: { title: "name", chatId: "chatId", active: "active" },
+            prepare: ({ title, chatId, active }) => ({ title, subtitle: active === false ? `${chatId} · paused` : chatId }),
+          },
+        }),
+      ],
+    }),
   ],
   preview: { prepare: () => ({ title: "WhatsApp uploaders" }) },
 });

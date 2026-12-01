@@ -44,8 +44,14 @@ function hasValidToken(req: Request) {
 
 /* Approved, active numbers, read fresh each message so a change in the admin applies to the next post */
 async function approvedUploaders() {
-  const rows: { name?: string; phone?: string }[] | null = await getWriteClient().fetch(`*[_id == $id][0].uploaders[active != false]{name, phone}`, { id: WHATSAPP_UPLOADERS_ID });
-  return new Map((rows || []).map((u) => [normalizePhone(u.phone), u.name || u.phone || ""] as const).filter(([p]) => p));
+  const doc: { uploaders?: { name?: string; phone?: string }[]; groups?: { name?: string; chatId?: string }[] } | null = await getWriteClient().fetch(
+    `*[_id == $id][0]{ "uploaders": uploaders[active != false]{name, phone}, "groups": groups[active != false]{name, chatId} }`,
+    { id: WHATSAPP_UPLOADERS_ID },
+  );
+  const people = new Map((doc?.uploaders || []).map((u) => [normalizePhone(u.phone), u.name || u.phone || ""] as const).filter(([p]) => p));
+  // Everyone in an allowed group may post; ids are kept with "@g.us"
+  const groups = new Map((doc?.groups || []).filter((g) => g.chatId).map((g) => [g.chatId!.toLowerCase().replace(/(@g\.us)?$/, "@g.us"), g.name || g.chatId!] as const));
+  return { people, groups, size: people.size + groups.size };
 }
 
 export async function GET(req: Request) {
@@ -55,7 +61,7 @@ export async function GET(req: Request) {
     webhookTokenConfigured: Boolean(clean(process.env.WHATSAPP_WEBHOOK_TOKEN)),
   };
   if (hasValidToken(req)) {
-    status.approvedUploaders = await approvedUploaders().then((m) => m.size).catch((e: Error) => `could not read: ${e.message}`);
+    status.approvedUploaders = await approvedUploaders().then((a) => a.size).catch((e: Error) => `could not read: ${e.message}`);
     status.recentLogs = recent;
   }
   return Response.json(status);
@@ -144,9 +150,10 @@ export async function POST(req: Request) {
 
     const senderPhone = normalizePhone(sender);
     const approved = await approvedUploaders();
-    const uploader = approved.get(senderPhone);
+    const group = approved.groups.get(chatId.toLowerCase());
+    const uploader = group ? `${group} (${senderPhone || "member"})` : approved.people.get(senderPhone);
     if (!uploader) {
-      const reason = approved.size === 0 ? "No approved numbers in the admin yet" : "Sender is not approved";
+      const reason = approved.size === 0 ? "No approved numbers or groups in the admin yet" : "Sender is not approved";
       log({ type: "ignored", reason, sender, chatId, chatName });
       return done({ ignored: true, reason });
     }
