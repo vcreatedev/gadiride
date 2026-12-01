@@ -36,6 +36,10 @@ export type Parsed = {
   drives?: string[];
   languages?: string[];
   verified?: boolean;
+  /** ISO times (India), from "Live from" / "Live until" / "Days" */
+  liveFrom?: string;
+  liveUntil?: string;
+  days?: number;
   trip?: { from: string; to: string; via?: string[]; date?: string; time?: string; car?: string; seats?: number; pricePerSeat?: number; notes?: string };
 };
 
@@ -43,6 +47,9 @@ const ALIASES: Record<string, string> = {
   action: "action", cmd: "action", command: "action",
   kind: "kind", for: "kind",
   name: "name", title: "name", vehicle: "name", vehiclename: "name", drivername: "drivername", driverphone: "driverphone",
+  livefrom: "livefrom", showfrom: "livefrom", startdate: "livefrom", start: "livefrom",
+  liveuntil: "liveuntil", showuntil: "liveuntil", enddate: "liveuntil", end: "liveuntil", until: "liveuntil", expires: "liveuntil",
+  days: "days", duration: "days",
   car: "car", route: "route", from: "from", to: "to", stops: "stops", via: "stops", date: "date", time: "time", seatsleft: "seatsleft", priceperseat: "priceperseat", notes: "notes", note: "notes",
   rename: "rename", newname: "rename",
   type: "type", vehicletype: "type",
@@ -86,6 +93,13 @@ function isoDate(v?: string) {
   const [a, b, c] = m.slice(1);
   const [y, mo, d] = a.length === 4 ? [a, b, c] : [c.length === 2 ? `20${c}` : c, b, a];
   return `${y}-${mo.padStart(2, "0")}-${d.padStart(2, "0")}`;
+}
+/** "05-12-2026" or "05-12-2026 6:00 PM" -> India time; a date alone means the start (or, for an end, the end) of that day */
+function whenIst(v: string | undefined, end: boolean) {
+  const d = isoDate(v);
+  if (!v || !d) return undefined;
+  const rest = v.replace(/(\d{1,4})[-/.](\d{1,2})[-/.](\d{1,4})/, "");
+  return `${d}T${/\d/.test(rest) ? hhmm(rest) : end ? "23:59" : "00:00"}:00+05:30`;
 }
 /** "6:00 AM", "6 pm", "18:30" -> "HH:MM" */
 function hhmm(v?: string) {
@@ -148,6 +162,7 @@ export function parseWhatsAppText(raw: string): Parsed {
 
   return {
     action, kind, name: name.trim(), trip,
+    liveFrom: whenIst(data.livefrom, false), liveUntil: whenIst(data.liveuntil, true), days: num(data.days),
     rename: data.rename, type: data.type?.trim(),
     location: data.location?.trim(), area: data.area, pincode: data.pincode?.replace(/\s/g, ""),
     pricePerDay: num(data.price), summary: data.summary,

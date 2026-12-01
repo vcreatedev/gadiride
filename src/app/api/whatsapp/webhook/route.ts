@@ -2,7 +2,7 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 import { parseWhatsAppText, type Parsed } from "@/lib/whatsappParser";
 import { appendPhotos, findByName, getWriteClient, processOperation } from "@/lib/whatsappImport";
 import { WHATSAPP_UPLOADERS_ID, normalizePhone } from "@/lib/whatsappUploaders";
-import { SETTLE_MS, addToPending, alreadySeen, claimPost, claimStragglers, freshParts, getPending, pendingId } from "@/lib/whatsappBatch";
+import { SETTLE_MS, TEXT_WAIT_MS, addToPending, alreadySeen, claimPost, claimStragglers, freshParts, getPending, pendingId } from "@/lib/whatsappBatch";
 
 /**
  * WhatsApp webhook: adds, updates and deletes vehicles and drivers from posts in a WhatsApp group.
@@ -177,6 +177,16 @@ export async function POST(req: Request) {
       const claimed = await claimPost(pendingKey, ts, keyFor);
       if (claimed) {
         log({ type: "combined", note: `Joined ${claimed.photos.length} photo(s) with the details` });
+        return run(parseWhatsAppText(claimed.text), claimed.photos, context);
+      }
+    }
+
+    if (now.text && !now.photos.length) {
+      // Details with no photo: give photos a moment to follow, then make it with the fallback photo
+      await sleep(TEXT_WAIT_MS);
+      const claimed = await claimPost(pendingKey, ts, keyFor, true);
+      if (claimed) {
+        log({ type: "combined", note: claimed.photos.length ? `Joined ${claimed.photos.length} photo(s) with the details` : "No photo came: using the fallback photo" });
         return run(parseWhatsAppText(claimed.text), claimed.photos, context);
       }
     }

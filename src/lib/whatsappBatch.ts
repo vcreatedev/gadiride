@@ -22,7 +22,9 @@ import { getWriteClient } from "@/lib/whatsappImport";
    ═══════════════════════════════════════════════════════════════════ */
 
 export const SETTLE_MS = 8000;
-const KEEP_SECONDS = 10 * 60;
+// Details sent with no photo: wait this long for photos before making it without any (the fallback photo)
+export const TEXT_WAIT_MS = 20000;
+const KEEP_SECONDS = 2 * 60; // photos sent first wait this long for their details (and the reverse)
 const STRAGGLER_SECONDS = 20;
 const SEEN_LIMIT = 50;
 const CLAIM_ATTEMPTS = 5;
@@ -68,13 +70,13 @@ export async function addToPending(id: string, { messageId, ts, photos = [], tex
 /* Takes the waiting text and photos, if there are both. `keyFor(text)` names what they make, so
    photos arriving after the claim can find it. Returns null when there is nothing complete to
    take (another request already took it). */
-export async function claimPost(id: string, now: number, keyFor: (text: string) => string) {
+export async function claimPost(id: string, now: number, keyFor: (text: string) => string, textOnly = false) {
   for (let attempt = 0; attempt < CLAIM_ATTEMPTS; attempt++) {
     const doc = await getPending(id);
     const { photos, text } = freshParts(doc, now);
-    if (!doc || !text || photos.length === 0) return null;
+    if (!doc || !text || (photos.length === 0 && !textOnly)) return null;
 
-    const lastPost = { key: keyFor(text.body), photoTs: photos[photos.length - 1].ts };
+    const lastPost = { key: keyFor(text.body), photoTs: photos.length ? photos[photos.length - 1].ts : text.ts };
     try {
       await getWriteClient()
         .patch(id)

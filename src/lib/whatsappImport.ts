@@ -73,6 +73,17 @@ function checkPlace(p: Parsed) {
   return city;
 }
 
+/** "Live from" / "Live until" / "Days" as ISO times. Drivers have no schedule. */
+function scheduleOf(p: Parsed) {
+  const { liveFrom, days } = p;
+  let liveUntil = p.liveUntil;
+  if (!liveFrom && !liveUntil && !days) return {};
+  if (p.kind === "driver") throw new Error("Drivers cannot be scheduled: they have no Live from / Live until.");
+  if (days && !liveUntil) liveUntil = new Date((liveFrom ? Date.parse(liveFrom) : Date.now()) + days * 864e5).toISOString();
+  if (liveFrom && liveUntil && Date.parse(liveUntil) <= Date.parse(liveFrom)) throw new Error("Live until must be after Live from.");
+  return { ...(liveFrom && { liveFrom }), ...(liveUntil && { liveUntil }) };
+}
+
 /** Fields the post states, in the shape of the document. Anything it leaves out is left alone. */
 async function fieldsFrom(p: Parsed) {
   const location = checkPlace(p);
@@ -105,6 +116,7 @@ async function fieldsFrom(p: Parsed) {
     ...(p.whatsappNumber !== undefined && { whatsappNumber: p.whatsappNumber }),
     ...(p.phone !== undefined && { phone: p.phone }),
     ...(p.featured !== undefined && { featured: p.featured }),
+    ...scheduleOf(p),
   };
 }
 
@@ -137,6 +149,7 @@ async function processTrip(p: Parsed) {
   await wc.create({
     _type: "trip", vehicle: { _type: "reference", _ref: car._id, _weak: true }, from: t.from, to: t.to,
     ...(t.via?.length && { via: t.via }), date: t.date, time: t.time, seats: t.seats ?? 3, full: false, available: true,
+    ...(() => { const s = scheduleOf(p) as { liveFrom?: string; liveUntil?: string }; return { ...(s.liveFrom && { liveFrom: s.liveFrom }), ...(s.liveUntil && { expiresAt: s.liveUntil }) }; })(),
     ...(t.pricePerSeat !== undefined && { pricePerSeat: t.pricePerSeat }), ...(t.notes && { notes: t.notes }),
   });
   flush();
