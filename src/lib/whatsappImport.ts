@@ -65,6 +65,15 @@ async function findType(type?: string) {
   );
 }
 
+/** A 10-digit mobile, or with the country code; spaces, + and - are fine (same rule as the vehicle form). */
+function cleanNumber(label: string, v?: string) {
+  if (v === undefined) return undefined;
+  const digits = v.replace(/[\s()+-]/g, "");
+  if (!v.trim()) return "";
+  if (!/^\d{10,13}$/.test(digits)) throw new Error(`${label} "${v}" is not a 10-digit mobile number (or with the country code, e.g. 91 98765 43210).`);
+  return digits;
+}
+
 function checkPlace(p: Parsed) {
   if (p.pincode && !/^[1-9]\d{5}$/.test(p.pincode)) throw new Error(`"${p.pincode}" is not a 6-digit pincode.`);
   if (!p.location) return undefined;
@@ -113,8 +122,8 @@ async function fieldsFrom(p: Parsed) {
     ...(p.pricePerDay !== undefined && { pricePerDay: p.pricePerDay }),
     ...(p.summary !== undefined && { summary: p.summary }),
     ...(p.options && { options: p.options }),
-    ...(p.whatsappNumber !== undefined && { whatsappNumber: p.whatsappNumber }),
-    ...(p.phone !== undefined && { phone: p.phone }),
+    ...(p.whatsappNumber !== undefined && { whatsappNumber: cleanNumber("WhatsApp number", p.whatsappNumber) }),
+    ...(p.phone !== undefined && { phone: cleanNumber("Phone number", p.phone) }),
     ...(p.featured !== undefined && { featured: p.featured }),
     ...scheduleOf(p),
   };
