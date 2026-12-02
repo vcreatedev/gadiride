@@ -94,7 +94,7 @@ export const trip = defineType({
       name: "whatsappNumber",
       title: "WhatsApp number for booking (optional)",
       type: "string",
-      description: '"Book a seat" opens a chat with this number. Shown to visitors. Empty = the WhatsApp number in Site settings.',
+      description: '"Book a seat" opens a chat with this number. Shown to visitors. Empty = the car’s WhatsApp number, else the one in Site settings.',
       validation: (r) => r.custom((v?: string) => !v || /^\d{10,13}$/.test(v.replace(/[\s()+-]/g, "")) || "Enter a 10-digit mobile number (or with the country code)"),
     }),
     defineField({ name: "available", title: "Show on website", type: "boolean", initialValue: true }),

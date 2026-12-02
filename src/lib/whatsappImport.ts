@@ -188,9 +188,8 @@ async function processTrip(p: Parsed, photoUrls: string[] = []) {
   // The first photo sent is the trip's photo; with none the site shows the car's photo
   const photoRef = photoUrls[0] ? await uploadPhoto(photoUrls[0], p.name) : undefined;
   const photo = photoRef && { photo: { _type: "image", asset: { _type: "reference", _ref: photoRef } } };
-  // "Book a seat" opens this number: the "WhatsApp:" line, else the driver's phone when it is a usable number
-  const driver = t.driverPhone?.replace(/[\s()+-]/g, "") ?? "";
-  const number = t.whatsapp ? cleanNumber("WhatsApp number", t.whatsapp) : /^\d{10,13}$/.test(driver) ? driver : undefined;
+  // A "WhatsApp:" line overrides the car's number for "Book a seat" on this trip
+  const number = t.whatsapp ? cleanNumber("WhatsApp number", t.whatsapp) : undefined;
   const book = number && { whatsappNumber: number };
   if (p.action === "update") {
     if (!t.date) throw new Error('Say which trip: "Route: Hyderabad → Vijayawada", "Date: 02-12-2026" and "Vehicle no:" (add "Time:" if the car has several that day).');

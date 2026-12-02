@@ -42,7 +42,7 @@ export type Parsed = {
   liveFrom?: string;
   liveUntil?: string;
   days?: number;
-  trip?: { from: string; to: string; via?: string[]; date?: string; time?: string; newVehicleNo?: string; whatsapp?: string; driverPhone?: string; newDate?: string; newTime?: string; full?: boolean; car?: string; seats?: number; pricePerSeat?: number; notes?: string };
+  trip?: { from: string; to: string; via?: string[]; date?: string; time?: string; newVehicleNo?: string; whatsapp?: string; newDate?: string; newTime?: string; full?: boolean; car?: string; seats?: number; pricePerSeat?: number; notes?: string };
 };
 
 const ALIASES: Record<string, string> = {
@@ -167,7 +167,7 @@ export function parseWhatsAppText(raw: string): Parsed {
   const [rf, rt] = (data.route || "").split(/\s*(?:→|->|=>|\bto\b|-)\s*/i);
   const from = (data.from || rf || "").trim(), to = (data.to || rt || "").trim();
   const trip = kind === "trip" ? {
-    from, to, via: list(data.stops), date: isoDate(data.date), time: hhmm(data.time), whatsapp: data.whatsapp ?? data.contact ?? data.phone, driverPhone: data.driverphone, newVehicleNo: data.newvehicleno?.toUpperCase().replace(/[^A-Z0-9]/g, "") || undefined, newDate: isoDate(data.newdate), newTime: hhmm(data.newtime), full: flag(data.fullybooked), car: data.car?.replace(/\(.*$/, "").trim(),
+    from, to, via: list(data.stops), date: isoDate(data.date), time: hhmm(data.time), whatsapp: data.whatsapp ?? data.contact ?? data.phone, newVehicleNo: data.newvehicleno?.toUpperCase().replace(/[^A-Z0-9]/g, "") || undefined, newDate: isoDate(data.newdate), newTime: hhmm(data.newtime), full: flag(data.fullybooked), car: data.car?.replace(/\(.*$/, "").trim(),
     seats: num(data.seatsleft), pricePerSeat: num(data.priceperseat),
     notes: [data.notes, data.drivername && `Driver: ${data.drivername}`, data.driverphone && `Phone: ${data.driverphone}`].filter(Boolean).join(". ") || undefined,
   } : undefined;

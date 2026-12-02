@@ -463,7 +463,8 @@ export const getTrips = cache(async (): Promise<Trip[]> => {
         pricePerSeat: t.pricePerSeat ?? undefined,
         notes: t.notes ?? undefined,
         rules: (t.rules ?? []).filter(Boolean),
-        whatsappNumber: waDigits(t.whatsappNumber) || undefined,
+        // Empty on both = RequestButton uses the site's number
+        whatsappNumber: waDigits(t.whatsappNumber) || v?.whatsappNumber,
         car: { name: v?.name ?? t.car?.name ?? "Car", slug: v?.slug ?? t.car?.slug ?? "", photo: toPhoto(t.photo, `${t.from} to ${t.to}`) ?? v?.photo, specs: v?.specs ?? [] },
       };
     });
