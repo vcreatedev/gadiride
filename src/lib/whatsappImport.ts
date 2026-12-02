@@ -137,6 +137,17 @@ async function fieldsFrom(p: Parsed) {
   };
 }
 
+/** The one car a post's "Car:" line means: the exact name, else the only name containing it. */
+export function pickCar<T extends { name: string }>(cars: T[], wanted: string): T {
+  const w = wanted.trim().toLowerCase();
+  const names = cars.map((c) => ({ c, n: c.name.trim().toLowerCase() }));
+  let hits = names.filter((x) => x.n === w);
+  if (!hits.length) hits = names.filter((x) => x.n.includes(w));
+  if (hits.length === 1) return hits[0].c;
+  const list = (hits.length ? hits : names).map((x) => x.c.name.trim()).join(", ");
+  throw new Error(hits.length ? `Several cars match "${wanted}": ${list}. Write the full name of one.` : `No car without a number is named "${wanted}". Cars: ${list}.`);
+}
+
 /** A trip post: add one, or update or delete the one with this route, date and car. The car is named by its Vehicle no. */
 async function processTrip(p: Parsed, photoUrls: string[] = []) {
   const wc = getWriteClient();
@@ -144,15 +155,24 @@ async function processTrip(p: Parsed, photoUrls: string[] = []) {
   if (!t.from || !t.to) throw new Error('Say the route: "Route: Hyderabad → Vijayawada".');
   if (!p.vehicleNo) throw new Error('Vehicle no is required: the number of the car on the trip, e.g. "Vehicle no: AP09AB1234".');
   // The cars live in the live dataset on the test site, so look there
+  const carsDb = testOverlay ? wc.withConfig({ dataset: LIVE_DATASET }) : wc;
+  const findCar = (no: string) =>
+    carsDb.fetch<{ _id: string; name: string } | null>(`*[_type == "vehicle" && group == "cars" && vehicleNumber == $v && !(_id in path("drafts.**"))][0]{_id, name}`, { v: no });
   const carByNumber = async (no: string) => {
-    const car = await (testOverlay ? wc.withConfig({ dataset: LIVE_DATASET }) : wc).fetch<{ _id: string; name: string } | null>(
-      `*[_type == "vehicle" && group == "cars" && vehicleNumber == $v && !(_id in path("drafts.**"))][0]{_id, name}`,
-      { v: no },
-    );
-    if (!car) throw new Error(`No car with Vehicle no ${no}. Give the car its number first: "Action: update", its "Name:" and "Vehicle no:".`);
+    const car = await findCar(no);
+    if (!car) throw new Error(`No car with Vehicle no ${no}. To add a trip, also write the car's name, e.g. "Car: Toyota Innova Crysta".`);
     return car;
   };
-  const car = await carByNumber(p.vehicleNo);
+  // One-message form: a new trip may say "Car: Innova" with a number no car has yet; that car gets the number.
+  // Never on the test site, whose cars are the live ones.
+  let car = await findCar(p.vehicleNo);
+  const attach = !car && p.action === "add" && !!t.car && !testOverlay;
+  if (attach) {
+    if (!/^[A-Z0-9]{6,12}$/.test(p.vehicleNo)) throw new Error(`Vehicle no "${p.vehicleNo}" must be 6 to 12 letters and digits, e.g. AP09AB1234.`);
+    const free = await wc.fetch<{ _id: string; name: string }[]>(`*[_type == "vehicle" && group == "cars" && !defined(vehicleNumber) && !(_id in path("drafts.**"))]{_id, name}`);
+    car = pickCar(free, t.car!);
+  }
+  if (!car) car = await carByNumber(p.vehicleNo);
   const same = `*[_type == "trip" && !(_id in path("drafts.**")) && lower(from) == $f && lower(to) == $t && date == $d && vehicle._ref == $c]`;
   const args = { f: t.from.toLowerCase(), t: t.to.toLowerCase(), d: t.date ?? "", c: car._id };
   if (p.action === "delete") {
@@ -192,6 +212,7 @@ async function processTrip(p: Parsed, photoUrls: string[] = []) {
   if (await wc.fetch<number>(`count(${same}[time == $time])`, { ...args, time: t.time })) {
     throw new Error(`Trip ${p.name} at ${t.time} with ${p.vehicleNo} is already there.`);
   }
+  if (attach) await wc.patch(car._id).setIfMissing({ vehicleNumber: p.vehicleNo }).commit();
   await wc.create({
     _type: "trip", vehicle: { _type: "reference", _ref: car._id, _weak: true }, from: t.from, to: t.to,
     ...(t.via?.length && { via: t.via }), date: t.date, time: t.time, seats: t.seats ?? 3, full: false, available: true,
