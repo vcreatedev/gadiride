@@ -137,15 +137,35 @@ async function fieldsFrom(p: Parsed) {
   };
 }
 
-/** The one car a post's "Car:" line means: the exact name, else the only name containing it. */
-export function pickCar<T extends { name: string }>(cars: T[], wanted: string): T {
-  const w = wanted.trim().toLowerCase();
-  const names = cars.map((c) => ({ c, n: c.name.trim().toLowerCase() }));
-  let hits = names.filter((x) => x.n === w);
-  if (!hits.length) hits = names.filter((x) => x.n.includes(w));
-  if (hits.length === 1) return hits[0].c;
-  const list = (hits.length ? hits : names).map((x) => x.c.name.trim()).join(", ");
-  throw new Error(hits.length ? `Several cars match "${wanted}": ${list}. Write the full name of one.` : `No car without a number is named "${wanted}". Cars: ${list}.`);
+/** Creates a car document when a new trip names a Car and a new Vehicle no. */
+async function createCarForTrip(wc: ReturnType<typeof getWriteClient>, vehicleNo: string, name: string, typeHint?: string) {
+  const carType = (typeHint ? await findType(typeHint) : null) ??
+    (await wc.fetch<{ _id: string; group: string } | null>(`*[_type == "vehicleType" && group == "cars"][0]{ _id, group }`));
+  const taken = new Set(await wc.fetch<string[]>(`*[_type == "vehicle" && defined(slug.current)].slug.current`));
+  const _id = `vehicle-reg-${vehicleNo.toLowerCase()}`;
+  try {
+    await wc.create({
+      _id,
+      _type: "vehicle",
+      name,
+      vehicleNumber: vehicleNo,
+      available: true,
+      order: 0,
+      location: "Hyderabad",
+      featured: false,
+      photoFit: "cover",
+      photoBackground: "studio",
+      photoZoom: 100,
+      summary: defaultSummary("cars"),
+      group: "cars",
+      ...(carType && { type: { _type: "reference", _ref: carType._id } }),
+      slug: { _type: "slug", current: freeSlug(slugify(name) || "vehicle", taken) },
+      specs: defaultSpecs("cars"),
+    });
+  } catch (error) {
+    if ((error as { statusCode?: number }).statusCode !== 409) throw error;
+  }
+  return { _id, name };
 }
 
 /** A trip post: add one, or update or delete the one with this route, date and car. The car is named by its Vehicle no. */
@@ -154,23 +174,22 @@ async function processTrip(p: Parsed, photoUrls: string[] = []) {
   const t = p.trip!;
   if (!t.from || !t.to) throw new Error('Say the route: "Route: Hyderabad → Vijayawada".');
   if (!p.vehicleNo) throw new Error('Vehicle no is required: the number of the car on the trip, e.g. "Vehicle no: AP09AB1234".');
+  if (!/^[A-Z0-9]{6,12}$/.test(p.vehicleNo)) throw new Error(`Vehicle no "${p.vehicleNo}" must be 6 to 12 letters and digits, e.g. AP09AB1234.`);
   // The cars live in the live dataset on the test site, so look there
   const carsDb = testOverlay ? wc.withConfig({ dataset: LIVE_DATASET }) : wc;
   const findCar = (no: string) =>
-    carsDb.fetch<{ _id: string; name: string } | null>(`*[_type == "vehicle" && group == "cars" && vehicleNumber == $v && !(_id in path("drafts.**"))][0]{_id, name}`, { v: no });
+    carsDb.fetch<{ _id: string; name: string } | null>(
+      `*[_type == "vehicle" && group == "cars" && vehicleNumber == $v && !(_id in path("drafts.**"))][0]{_id, name}`,
+      { v: no },
+    );
   const carByNumber = async (no: string) => {
     const car = await findCar(no);
-    if (!car) throw new Error(`No car with Vehicle no ${no}. To add a trip, also write the car's name, e.g. "Car: Toyota Innova Crysta".`);
+    if (!car) throw new Error(`No car with Vehicle no ${no}. Add "Car: Toyota Innova Crysta" to create it, or add the vehicle first.`);
     return car;
   };
-  // One-message form: a new trip may say "Car: Innova" with a number no car has yet; that car gets the number.
-  // Never on the test site, whose cars are the live ones.
   let car = await findCar(p.vehicleNo);
-  const attach = !car && p.action === "add" && !!t.car && !testOverlay;
-  if (attach) {
-    if (!/^[A-Z0-9]{6,12}$/.test(p.vehicleNo)) throw new Error(`Vehicle no "${p.vehicleNo}" must be 6 to 12 letters and digits, e.g. AP09AB1234.`);
-    const free = await wc.fetch<{ _id: string; name: string }[]>(`*[_type == "vehicle" && group == "cars" && !defined(vehicleNumber) && !(_id in path("drafts.**"))]{_id, name}`);
-    car = pickCar(free, t.car!);
+  if (!car && p.action === "add" && t.car && !testOverlay) {
+    car = await createCarForTrip(wc, p.vehicleNo, t.car, p.type);
   }
   if (!car) car = await carByNumber(p.vehicleNo);
   const same = `*[_type == "trip" && !(_id in path("drafts.**")) && lower(from) == $f && lower(to) == $t && date == $d && vehicle._ref == $c]`;
@@ -215,7 +234,6 @@ async function processTrip(p: Parsed, photoUrls: string[] = []) {
   if (await wc.fetch<number>(`count(${same}[time == $time])`, { ...args, time: t.time })) {
     throw new Error(`Trip ${p.name} at ${t.time} with ${p.vehicleNo} is already there.`);
   }
-  if (attach) await wc.patch(car._id).setIfMissing({ vehicleNumber: p.vehicleNo }).commit();
   await wc.create({
     _type: "trip", vehicle: { _type: "reference", _ref: car._id, _weak: true }, from: t.from, to: t.to,
     ...(t.via?.length && { via: t.via }), date: t.date, time: t.time, seats: t.seats ?? 3, full: false, available: true,
@@ -234,9 +252,7 @@ export async function processOperation(p: Parsed, photoUrls: string[] = [], retr
   const label = p.kind === "driver" ? "driver" : "vehicle";
   if (p.kind === "vehicle" && !p.vehicleNo) throw new Error('Vehicle no is required: add a line like "Vehicle no: AP09AB1234".');
   if (!p.name && !(p.kind === "vehicle" && p.vehicleNo)) throw new Error(`Say which ${label}: add a line like "Name: Maruti Swift"${p.kind === "vehicle" ? ' or "Vehicle no: AP09AB1234"' : ""}.`);
-  let found = await findByName(p.kind, refOf(p));
-  // An update that names a vehicle and gives its number for the first time: attach the number to it
-  if (!found && p.kind === "vehicle" && p.vehicleNo && p.name && p.action === "update") found = await findByName(p.kind, p.name, true);
+  const found = await findByName(p.kind, refOf(p));
 
   if (p.action === "delete") {
     if (!found) throw new Error(`No ${label} ${p.name ? `named "${p.name}"` : `with number ${p.vehicleNo}`} found.`);
@@ -249,20 +265,21 @@ export async function processOperation(p: Parsed, photoUrls: string[] = [], retr
   const specs = p.kind === "vehicle" ? p.specs : undefined;
 
   if (found) {
-    if (p.action === "update" && !Object.keys(fields).length && !specs && !p.rename && !photoUrls.length) {
+    const nextName = p.rename || (p.action === "add" && p.name ? p.name : undefined);
+    if (p.action === "update" && !Object.keys(fields).length && !specs && !nextName && !photoUrls.length) {
       throw new Error(`Nothing to change for "${found.name}". Add lines such as "Price: 1599".`);
     }
-    const patch = wc.patch(found._id).set({ ...fields, ...(p.rename && { name: p.rename }) });
+    const patch = wc.patch(found._id).set({ ...fields, ...(nextName && { name: nextName }) });
     if (specs) patch.set({ specs: mergeSpecs(found.specs ?? [], specs) });
     // Mileage is a specification row now; the old Mileage box would only repeat it (as the admin's "Move into the list" does)
     if (specs?.some((s) => /mileage/i.test(s.label))) patch.unset(["mileage"]);
     const room = Math.max(0, MAX_PHOTOS - found.count);
     const refs = await Promise.all((p.kind === "driver" ? photoUrls.slice(0, 1) : photoUrls.slice(0, room)).map((u) => uploadPhoto(u, p.name)));
     if (p.kind === "driver" && refs[0]) patch.set({ photo: { _type: "image", asset: { _type: "reference", _ref: refs[0] } } });
-    else if (refs.length) patch.setIfMissing({ gallery: [] }).append("gallery", refs.map((r) => photoItem(r, found.name)));
+    else if (refs.length) patch.setIfMissing({ gallery: [] }).append("gallery", refs.map((r) => photoItem(r, nextName || found.name)));
     await patch.commit();
     flush();
-    return { action: refs.length ? "updated_with_photos" : "updated", message: `Updated ${label} "${p.rename || found.name}"${refs.length ? ` (+${refs.length} photo${refs.length > 1 ? "s" : ""})` : ""}.` };
+    return { action: refs.length ? "updated_with_photos" : "updated", message: `Updated ${label} "${nextName || found.name}"${refs.length ? ` (+${refs.length} photo${refs.length > 1 ? "s" : ""})` : ""}.` };
   }
 
   if (p.action === "update") throw new Error(`No ${label} ${p.name ? `named "${p.name}"` : `with number ${p.vehicleNo}`} found to update.`);

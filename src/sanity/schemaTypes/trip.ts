@@ -23,7 +23,7 @@ export const trip = defineType({
       title: "Car",
       type: "reference",
       to: [{ type: "vehicle" }],
-      options: { filter: 'group == "cars"', disableNew: true },
+      options: { filter: 'group == "cars" && defined(vehicleNumber)', disableNew: true },
       validation: (r) => r.required(),
     }),
     defineField({ name: "from", title: "From", type: "string", placeholder: "e.g. Hyderabad (Ameerpet)", validation: (r) => r.required() }),

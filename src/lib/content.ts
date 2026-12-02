@@ -71,7 +71,7 @@ const QUERY = `{
   "drivers": *[_type == "driver" && available != false && defined(name)] | order(coalesce(order, 100) asc, _createdAt desc){
     name, city, location, area, pincode, experience, licence, duty, drives, languages, about, verified, photo${IMG}
   },
-  "trips": *[_type == "trip" && available != false && defined(from) && defined(to) && defined(date)] | order(date asc, time asc){
+  "trips": *[_type == "trip" && available != false && defined(from) && defined(to) && defined(date) && defined(vehicle->vehicleNumber)] | order(date asc, time asc){
     "id": _id, from, to, via, date, time, liveFrom, expiresAt, seats, full, pricePerSeat, notes, rules, whatsappNumber, photo${IMG}, "car": vehicle->{"slug": slug.current, name}
   },
   "testimonials": *[_type == "testimonial" && hidden != true && defined(quote)] | order(coalesce(order, 100) asc, _createdAt desc){quote, name, detail, rating, photo${IMG}}
