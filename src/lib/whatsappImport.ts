@@ -188,6 +188,10 @@ async function processTrip(p: Parsed, photoUrls: string[] = []) {
   // The first photo sent is the trip's photo; with none the site shows the car's photo
   const photoRef = photoUrls[0] ? await uploadPhoto(photoUrls[0], p.name) : undefined;
   const photo = photoRef && { photo: { _type: "image", asset: { _type: "reference", _ref: photoRef } } };
+  // "Book a seat" opens this number: the "WhatsApp:" line, else the driver's phone when it is a usable number
+  const driver = t.driverPhone?.replace(/[\s()+-]/g, "") ?? "";
+  const number = t.whatsapp ? cleanNumber("WhatsApp number", t.whatsapp) : /^\d{10,13}$/.test(driver) ? driver : undefined;
+  const book = number && { whatsappNumber: number };
   if (p.action === "update") {
     if (!t.date) throw new Error('Say which trip: "Route: Hyderabad → Vijayawada", "Date: 02-12-2026" and "Vehicle no:" (add "Time:" if the car has several that day).');
     const rows = await wc.fetch<{ _id: string; time: string }[]>(`${same}{_id, time}`, args);
@@ -200,7 +204,7 @@ async function processTrip(p: Parsed, photoUrls: string[] = []) {
       ...(t.pricePerSeat !== undefined && { pricePerSeat: t.pricePerSeat }), ...(t.notes && { notes: t.notes }),
       ...(t.full !== undefined && { full: t.full }), ...(p.available !== undefined && { available: p.available }),
       ...(schedule.liveFrom && { liveFrom: schedule.liveFrom }), ...(schedule.liveUntil && { expiresAt: schedule.liveUntil }),
-      ...photo,
+      ...photo, ...book,
       ...(t.newVehicleNo && { vehicle: { _type: "reference", _ref: (await carByNumber(t.newVehicleNo))._id, _weak: true } }),
     };
     if (!Object.keys(set).length) throw new Error('Nothing to change. Add lines such as "Seats left: 2" or "New time: 7:00 PM".');
@@ -218,7 +222,7 @@ async function processTrip(p: Parsed, photoUrls: string[] = []) {
     ...(t.via?.length && { via: t.via }), date: t.date, time: t.time, seats: t.seats ?? 3, full: false, available: true,
     ...(schedule.liveFrom && { liveFrom: schedule.liveFrom }), ...(schedule.liveUntil && { expiresAt: schedule.liveUntil }),
     ...(t.pricePerSeat !== undefined && { pricePerSeat: t.pricePerSeat }), ...(t.notes && { notes: t.notes }),
-    ...photo,
+    ...photo, ...book,
   });
   flush();
   return { action: "created", message: `Added trip ${p.name} (${car.name.trim()}, ${t.time}).` };

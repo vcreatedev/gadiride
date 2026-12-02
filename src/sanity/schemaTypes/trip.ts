@@ -90,6 +90,13 @@ export const trip = defineType({
       description: "Shown on this trip's card and page. Empty = the car's photo.",
       fields: [defineField({ name: "alt", title: "Alt text", type: "string" })],
     }),
+    defineField({
+      name: "whatsappNumber",
+      title: "WhatsApp number for booking (optional)",
+      type: "string",
+      description: '"Book a seat" opens a chat with this number. Shown to visitors. Empty = the WhatsApp number in Site settings.',
+      validation: (r) => r.custom((v?: string) => !v || /^\d{10,13}$/.test(v.replace(/[\s()+-]/g, "")) || "Enter a 10-digit mobile number (or with the country code)"),
+    }),
     defineField({ name: "available", title: "Show on website", type: "boolean", initialValue: true }),
   ],
   orderings: [{ title: "Date", name: "dateAsc", by: [{ field: "date", direction: "asc" }, { field: "time", direction: "asc" }] }],

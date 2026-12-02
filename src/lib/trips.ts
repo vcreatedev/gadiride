@@ -20,6 +20,8 @@ export type Trip = {
   pricePerSeat?: number;
   notes?: string;
   rules: string[];
+  /** "Book a seat" goes here; none = the site's WhatsApp number. */
+  whatsappNumber?: string;
   car: { name: string; slug: string; photo?: Photo; specs: { label: string; value: string }[] };
 };
 

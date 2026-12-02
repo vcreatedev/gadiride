@@ -100,7 +100,7 @@ export function TripCard({ t, seats = 1 }: { t: Trip; seats?: number }) {
           {full ? (
             <span className="inline-flex h-11 items-center rounded-xl bg-surface-100 px-4 text-sm font-semibold text-ink-400" aria-disabled="true">No seats left</span>
           ) : (
-            <RequestButton title="Today trip seat request" entries={entries} href={`/trip/${t.id}/`} label={want > 1 ? `Book ${want} seats` : "Book a seat"} />
+            <RequestButton number={t.whatsappNumber} title="Today trip seat request" entries={entries} href={`/trip/${t.id}/`} label={want > 1 ? `Book ${want} seats` : "Book a seat"} />
           )}
         </div>
       </div>
